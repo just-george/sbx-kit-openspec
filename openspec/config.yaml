@@ -1,0 +1,29 @@
+schema: spec-driven
+context: |
+  All OpenSpec artifacts and docs must be written in English.
+  Keep every artifact as short as possible: state only what a reader could not infer from the code
+  or from another artifact of the same change.
+  No restating between artifacts: reference (e.g. "see D3", "per proposal") instead of repeating.
+  Omit optional template sections that would only hold obvious or empty content.
+  Wrap every line in every artifact at 120 characters max.
+  Do not reference other in-flight changes unless there is a hard dependency.
+
+rules:
+  proposal:
+    - Under 200 words
+    - Why in 1-2 sentences
+    - What Changes as one-line bullets
+    - Impact as a single line of affected paths plus out-of-scope items
+  specs:
+    - One behavior per requirement, 1-2 sentences
+    - 1-2 scenarios per requirement
+    - Add a scenario only if it tests something the requirement text does not already state
+    - "Never reference README.md: it changes freely, so a spec must not depend on its wording or sections"
+  design:
+    - Only non-obvious decisions, numbered D1..Dn
+    - Each 1-2 lines with the rejected alternative and why
+    - Context lists only constraints that drive decisions
+    - Skip Goals/Non-Goals and Migration Plan unless they add something new
+  tasks:
+    - One task per checkbox line, followed by an indented "- verify:" sub-bullet with a concrete verification
+    - Reference design decisions (Dn) instead of re-describing them
