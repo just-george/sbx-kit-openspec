@@ -58,7 +58,24 @@ If the build fails because the builder cannot export OCI (a Buildx builder with 
 tests/run.sh
 ```
 
-Runs on plain Docker with Buildx, without `sbx`; needs `jq` and `curl`. It builds the kit through the kit frontend and
-validates it with `kit-tck`, checks the overlay's paths and skills against the descriptor, runs the CLI over
-`docker.io/sbx/claude` and over an Alpine image with its own Node.js without network, and runs the init hook from the
-descriptor against empty, initialized, missing, and unwritable workspaces.
+Runs on plain Docker with Buildx, without `sbx`; needs `jq` and `curl`. It runs three stages in order and stops at the
+first failure:
+
+- `tests/build.sh` builds the kit through the kit frontend into an OCI layout for linux/amd64 and linux/arm64,
+  validates it with `kit-tck`, and checks each platform's ENV, overlay paths, and skills against the descriptor;
+- `tests/content.sh` runs the CLI from the host platform's overlay over a pinned `docker.io/sbx/claude` and over an
+  Alpine image with its own Node.js, without network;
+- `tests/hook.sh` runs the init hook from the descriptor against empty, initialized, missing, and unwritable
+  workspaces.
+
+The stages hand off through the directory `OUT`. `tests/run.sh` uses a temporary one unless `OUT` is set; an `OUT`
+you give must be empty and is kept, so the later stages can be run again on the same build:
+
+```sh
+mkdir /tmp/kit
+OUT=/tmp/kit tests/build.sh   # build once
+OUT=/tmp/kit tests/hook.sh    # check that build, without rebuilding
+```
+
+Building both platforms takes longer; for a faster local run, set `PLATFORMS` to the host's platform only, for
+example `PLATFORMS=linux/amd64 tests/run.sh`.
