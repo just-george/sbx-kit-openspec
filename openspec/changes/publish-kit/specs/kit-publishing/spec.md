@@ -21,12 +21,16 @@ Each published release SHALL contain images for linux/amd64 and linux/arm64 unde
 - **THEN** each host gets the image of its own platform
 
 ### Requirement: Manually started publishing
-A maintainer SHALL be able to start a publication from GitHub for a chosen branch or tag, and it SHALL release the
-OpenSpec version that the descriptor records at that ref.
+A maintainer SHALL be able to start a publication from GitHub on `main` or a tag, and it SHALL release the OpenSpec
+version that the descriptor records at that ref.
 
 #### Scenario: Republishing an older version
 - **WHEN** a maintainer starts a publication on an older tag whose descriptor records version W
 - **THEN** the release tagged W is published from that tag
+
+#### Scenario: Another branch
+- **WHEN** a publication is started on a branch other than `main` whose checks pass
+- **THEN** nothing is published and the publication is reported as failed
 
 ### Requirement: Latest tag on request
 The `latest` tag SHALL move to a release only when the maintainer requests it when starting the publication.

@@ -38,8 +38,10 @@ is set, with secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, so a Docker Hub na
 **D7.** Actions are pinned by commit SHA, permissions are `contents: read` and `packages: write`, and a `concurrency`
 group queues runs; cancelling a running publication could leave the registries half-updated.
 
+**D8.** `publish` runs in the environment `release`, limited to `main` and tags, which holds the Docker Hub variable and
+secrets. Repository-level secrets and an unrestricted job were rejected: a run on any branch could publish.
+
 ## Risks / Trade-offs
 
-- [A new GHCR package is private, so `sbx` and `kit-tck validate` cannot read it] → Make it public once, then rerun.
 - [One registry fails after the other succeeded] → The run fails; a rerun republishes the same tags from the same ref.
 - [Republishing a version overwrites its tag] → Accepted until revision tags are needed.

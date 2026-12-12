@@ -23,20 +23,22 @@
 
 ## 4. Publish workflow
 
-- [x] 4.1 Create `.github/workflows/publish.yml` (D1, D2, D6, D7)
+- [x] 4.1 Create `.github/workflows/publish.yml` (D1, D2, D6-D8)
   - verify: `actionlint` passes and every third-party action is pinned by SHA
-- [ ] 4.2 Run the workflow with `gh workflow run publish.yml --ref main`, without `latest` and `DOCKERHUB_IMAGE`
+- [x] 4.2 Run the workflow with `gh workflow run publish.yml --ref main`, without `latest` and `DOCKERHUB_IMAGE`
   - verify: `gh run view` shows both `check` jobs passed, each naming its own platform; GHCR has the version tag with
     the digest the `build` job recorded, and no `latest`
-- [ ] 4.3 Once the GHCR package is public and Docker Hub is configured (5.1), run the workflow with `-f latest=true`
+- [x] 4.3 Once Docker Hub is configured (5.1), run the workflow with `-f latest=true`
   - verify: both registries have the version tag and `latest` with one digest, and `kit-tck validate` passes on each
     from outside CI
 - [ ] 4.4 Push a branch with a removed skill entry and run the workflow on it
   - verify: the `build` job fails with the build stage named, `publish` does not run, and no tag changed
+- [ ] 4.5 Once the environment `release` exists (5.1), run the workflow on a branch identical to `main`
+  - verify: `check` passes, `publish` is rejected by the environment, and no tag changed
 
 ## 5. Documentation
 
 - [ ] 5.1 Document in `README.md` running a published release by tag from GHCR and Docker Hub, publishing (Run
-  workflow, `latest`, an older version from its ref), and the maintainer setup: GHCR package visibility,
+  workflow, `latest`, an older version from its tag), and the maintainer setup: the environment `release` (D8) with
   `DOCKERHUB_IMAGE`, `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, and the Docker Hub short description and overview
   - verify: every documented published reference passes `kit-tck validate`

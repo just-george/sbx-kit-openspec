@@ -112,9 +112,9 @@ descriptor declares, printing both lists; run `scripts/set-openspec-version.sh` 
 
 ## Publishing
 
-Releases are published by the **Publish** workflow (`.github/workflows/publish.yml`), started by hand: **Actions →
-Publish → Run workflow**, or `gh workflow run publish.yml --ref <ref>`. It publishes the default `openspecVersion` of
-the chosen branch or tag, so an older version is republished by running it on a commit that has that default, and it
+Releases are published by the **Publish** workflow (`.github/workflows/publish.yml`), started by hand on `main` or a
+tag: **Actions → Publish → Run workflow**, or `gh workflow run publish.yml --ref <ref>`. It publishes the default
+`openspecVersion` of that ref, so an older version is republished by running it on a tag whose default it is, which
 overwrites that version's tag. The `latest` input also moves `latest` to the release.
 
 The workflow builds the kit once, runs the content and init-hook stages on an amd64 and an arm64 runner, and only then
@@ -123,13 +123,14 @@ layout, which the `build` job records in its summary, and pass `kit-tck validate
 
 One-time maintainer setup:
 
-- GHCR: after the first run, make the package public (package settings → **Change visibility** → Public); until then
-  `sbx` cannot pull it without logging in. Rerun the workflow if its validation failed because of that.
+- The `publish` job runs in the environment `release`: create it with deployment branches and tags limited to `main`
+  and tags (`*`), so a run on any other branch publishes nothing.
+- GHCR needs nothing more: the first run creates the package, public like this repository.
 - Docker Hub, optional: create the public repository `<user>/sbx-kit-openspec`; give it the descriptor's `description`
   as its short description and an overview that links to this repository, since Docker Hub does not read either from
-  the image. Then set the repository variable `DOCKERHUB_IMAGE` (`docker.io/<user>/sbx-kit-openspec`) and the
-  secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub access token with read and write access). Without
-  `DOCKERHUB_IMAGE`, releases go to GHCR only.
+  the image. Then set, in the environment `release`, the variable `DOCKERHUB_IMAGE`
+  (`docker.io/<user>/sbx-kit-openspec`) and the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub
+  access token with read and write access). Without `DOCKERHUB_IMAGE`, releases go to GHCR only.
 
 `scripts/publish.sh` also runs locally against a registry you are logged in to, for example a throwaway
 `registry:2` on localhost, which it reaches over plain HTTP:

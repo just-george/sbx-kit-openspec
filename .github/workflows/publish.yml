@@ -1,8 +1,8 @@
 # Publishes the kit for the OpenSpec version recorded in openspec-mixin.yaml at the chosen ref: builds it once, runs
 # the run-time checks on an amd64 and an arm64 runner, and pushes exactly the checked artifact.
 #
-# Registries: ghcr.io/<owner>/sbx-kit-openspec always; Docker Hub when the repository variable DOCKERHUB_IMAGE is set
-# (e.g. docker.io/<user>/sbx-kit-openspec), with the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
+# Registries: ghcr.io/<owner>/sbx-kit-openspec always; Docker Hub when the variable DOCKERHUB_IMAGE of the environment
+# release is set (e.g. docker.io/<user>/sbx-kit-openspec), with its secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
 name: Publish
 
 on:
@@ -68,6 +68,8 @@ jobs:
   publish:
     needs: check
     runs-on: ubuntu-latest
+    # Limited to main and tags, and the only holder of the Docker Hub variable and secrets.
+    environment: release
     permissions:
       contents: read
       packages: write
