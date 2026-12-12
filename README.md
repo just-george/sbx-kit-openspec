@@ -17,7 +17,7 @@ Run a published release:
 sbx run <agent> --kit ghcr.io/just-george/sbx-kit-openspec:<version> <project>
 ```
 
-For example, `sbx run claude --kit ghcr.io/just-george/sbx-kit-openspec:2.2.0 .`. The same releases are on Docker Hub
+For example, `sbx run claude --kit ghcr.io/just-george/sbx-kit-openspec:2.3.0 .`. The same releases are on Docker Hub
 as `docker.io/justgeorge/sbx-kit-openspec:<version>`. Each release is tagged with the
 OpenSpec version it carries, so the tag chooses the version; `latest` is the newest release the maintainer marked so.
 To use a local checkout instead, which `sbx` builds on demand (see [Building](#building)):
@@ -41,7 +41,7 @@ sees them next to the kit's skills; which copy it uses is up to the agent.
 ## OpenSpec version
 
 The OpenSpec version is fixed when the kit is built: the CLI and the skills always come from the same release. It is set
-by the `openspecVersion` argument in `openspec-mixin.yaml` (default `2.2.0`). To move the kit to another release,
+by the `openspecVersion` argument in `openspec-mixin.yaml` (default `2.3.0`). To move the kit to another release,
 see [Updating OpenSpec](#updating-openspec). To build the kit image with another release without changing the
 default, which works only if that release has the same skills as the default:
 

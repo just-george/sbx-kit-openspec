@@ -11,7 +11,7 @@ provides: ["openspec@${{ kit.args.openspecVersion }}"]
 
 args:
   openspecVersion:
-    default: "2.2.0"
+    default: "2.3.0"
     pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
     description: OpenSpec release for the CLI and the bundled skills
     buildArg: OPENSPEC_VERSION
