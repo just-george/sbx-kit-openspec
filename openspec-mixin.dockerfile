@@ -47,8 +47,12 @@ RUN node /opt/openspec-mixin/node_modules/@fission-ai/openspec/bin/openspec.js \
  && mkdir /skills \
  && cp -a .agents/skills/openspec-* /skills/
 
+# Only the skills, for scripts/set-openspec-version.sh to list without exporting the Node image.
+FROM scratch AS skills
+COPY --from=openspec /skills /
+
 FROM scratch
 COPY --from=nix /out/ /
 COPY --from=openspec /opt/openspec-mixin /opt/openspec-mixin
-COPY --from=openspec /skills /usr/share/openspec-mixin/skills
+COPY --from=skills / /usr/share/openspec-mixin/skills
 ENV OPENSPEC_TELEMETRY=0

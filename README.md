@@ -30,14 +30,29 @@ sees them next to the kit's skills; which copy it uses is up to the agent.
 ## OpenSpec version
 
 The OpenSpec version is fixed when the kit is built: the CLI and the skills always come from the same release. It is set
-by the `openspecVersion` argument in `openspec-mixin.yaml` (default `2.2.0`). To use another release, change the
-default, or build the kit image yourself:
+by the `openspecVersion` argument in `openspec-mixin.yaml` (default `2.2.0`). To move the kit to another release,
+see [Updating OpenSpec](#updating-openspec). To build the kit image with another release without changing the
+default, which works only if that release has the same skills as the default:
 
 ```sh
 docker buildx build -f openspec-mixin.yaml --build-arg openspecVersion=<version> -t <image> .
 ```
 
 The Node.js version follows the nixpkgs commit pinned in `openspec-mixin.dockerfile`.
+
+## Updating OpenSpec
+
+```sh
+scripts/set-openspec-version.sh <version>
+tests/run.sh
+```
+
+The script sets the default `openspecVersion` and rewrites the skill entries between the `openspec skills` markers in
+`openspec-mixin.yaml` from the skills that release generates; do not edit that block by hand. It needs Docker with
+Buildx and access to `registry.npmjs.org`, and running it again with the same version changes nothing.
+
+If `tests/content.sh` fails because the release needs a newer Node.js, bump the nixpkgs commit in
+`openspec-mixin.dockerfile` and run the checks again.
 
 ## Platforms and size
 
@@ -79,3 +94,7 @@ OUT=/tmp/kit tests/hook.sh    # check that build, without rebuilding
 
 Building both platforms takes longer; for a faster local run, set `PLATFORMS` to the host's platform only, for
 example `PLATFORMS=linux/amd64 tests/run.sh`.
+
+The checks build the default `openspecVersion` unless `OPENSPEC_VERSION` is set, for example
+`OPENSPEC_VERSION=2.4.1 tests/run.sh`. The build stage fails when that release's skills differ from the ones the
+descriptor declares, printing both lists; run `scripts/set-openspec-version.sh` to move the kit to it instead.

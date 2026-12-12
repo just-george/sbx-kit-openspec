@@ -6,8 +6,9 @@
 #   tests/content.sh  run the CLI from the overlay over an agent image and over Alpine, without network
 #   tests/hook.sh     run the install hook from the descriptor against prepared workspaces
 #
-# OUT        default: a temporary directory, removed afterwards; if given, it must be empty and is kept
-# PLATFORMS  default linux/amd64,linux/arm64; e.g. PLATFORMS=linux/amd64 for a faster local run
+# OUT               default: a temporary directory, removed afterwards; if given, it must be empty and is kept
+# OPENSPEC_VERSION  OpenSpec release to build and check; default: the descriptor's openspecVersion default
+# PLATFORMS         default linux/amd64,linux/arm64; e.g. PLATFORMS=linux/amd64 for a faster local run
 #
 # How sbx runs hooks and exposes skills is runtime behavior, covered by the runtime conformance suite, not here.
 set -euo pipefail

@@ -2,9 +2,10 @@
 # Build stage: builds the kit through the kit frontend into OUT/layout, validates it with kit-tck, and checks each
 # platform's image statically (ENV, overlay paths, declared versus shipped skills). See tests/lib.sh for OUT.
 #
-# OUT       required; an empty directory
-# PLATFORMS default linux/amd64,linux/arm64
-# BUILDER   Buildx builder with OCI export; default openspec-mixin-test, created with the docker-container driver
+# OUT              required; an empty directory
+# OPENSPEC_VERSION OpenSpec release to build; default: the descriptor's openspecVersion default
+# PLATFORMS        default linux/amd64,linux/arm64
+# BUILDER          Buildx builder with OCI export; default openspec-mixin-test, created with the docker-container driver
 #
 # Needs: docker with buildx, jq, curl, sha256sum, tar.
 STAGE=build
@@ -13,6 +14,8 @@ STAGE=build
 
 PLATFORMS=${PLATFORMS:-linux/amd64,linux/arm64}
 BUILDER=${BUILDER:-openspec-mixin-test}
+version_args=()
+[ -z "${OPENSPEC_VERSION:-}" ] || version_args=(--build-arg "openspecVersion=$OPENSPEC_VERSION")
 
 require_out
 [ -z "$(ls -A "$OUT")" ] || fail "OUT is not empty: $OUT"
@@ -23,7 +26,8 @@ docker buildx inspect "$BUILDER" >/dev/null 2>&1 \
   || docker buildx create --name "$BUILDER" --driver docker-container >/dev/null
 
 docker buildx build --builder "$BUILDER" --quiet --platform "$PLATFORMS" -f "$ROOT/openspec-mixin.yaml" \
-  --output "type=oci,dest=$OUT/layout,tar=false,name=$TAG:kit" "$ROOT" >/dev/null
+  ${version_args[@]+"${version_args[@]}"} --output "type=oci,dest=$OUT/layout,tar=false,name=$TAG:kit" \
+  "$ROOT" >/dev/null
 "$TCK" validate --layout "$OUT/layout" kit >/dev/null || "$TCK" validate --layout "$OUT/layout" kit \
   || fail "kit-tck validate"
 ok "kit builds for $PLATFORMS and kit-tck validate passes"
@@ -32,6 +36,9 @@ ok "kit builds for $PLATFORMS and kit-tck validate passes"
   | jq '.results[0].descriptor' >"$OUT/descriptor.json"
 jq -r '.provides[] | select(startswith("openspec@")) | ltrimstr("openspec@")' "$OUT/descriptor.json" >"$OUT/version"
 [ -s "$OUT/version" ] || fail "descriptor provides no openspec@<version>"
+[ -z "${OPENSPEC_VERSION:-}" ] || [ "$(cat "$OUT/version")" = "$OPENSPEC_VERSION" ] \
+  || fail "descriptor provides openspec@$(cat "$OUT/version"), not the requested $OPENSPEC_VERSION"
+ok "kit is built with OpenSpec $(cat "$OUT/version")"
 
 blob() { echo "$OUT/layout/blobs/sha256/${1#sha256:}"; }
 

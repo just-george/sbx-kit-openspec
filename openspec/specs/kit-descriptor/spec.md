@@ -28,3 +28,10 @@ OpenSpec version, the supported platforms, and how to run the checks.
 #### Scenario: New user follows the documentation
 - **WHEN** a user follows the documented commands on a machine with a supported `sbx`
 - **THEN** they obtain a sandbox with the kit applied
+
+### Requirement: Documented OpenSpec upgrade
+The repository SHALL document how to move the kit to a new OpenSpec release and how to check the result.
+
+#### Scenario: Maintainer upgrades OpenSpec
+- **WHEN** a maintainer follows the documented upgrade steps for a new OpenSpec release
+- **THEN** the descriptor's default version and skill declarations match that release and the kit's checks pass
