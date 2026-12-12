@@ -17,7 +17,8 @@ Run a published release:
 sbx run <agent> --kit ghcr.io/just-george/sbx-kit-openspec:<version> <project>
 ```
 
-For example, `sbx run claude --kit ghcr.io/just-george/sbx-kit-openspec:2.2.0 .`. Each release is tagged with the
+For example, `sbx run claude --kit ghcr.io/just-george/sbx-kit-openspec:2.2.0 .`. The same releases are on Docker Hub
+as `docker.io/justgeorge/sbx-kit-openspec:<version>`. Each release is tagged with the
 OpenSpec version it carries, so the tag chooses the version; `latest` is the newest release the maintainer marked so.
 To use a local checkout instead, which `sbx` builds on demand (see [Building](#building)):
 

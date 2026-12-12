@@ -31,14 +31,14 @@
 - [x] 4.3 Once Docker Hub is configured (5.1), run the workflow with `-f latest=true`
   - verify: both registries have the version tag and `latest` with one digest, and `kit-tck validate` passes on each
     from outside CI
-- [ ] 4.4 Push a branch with a removed skill entry and run the workflow on it
+- [x] 4.4 Push a branch with a removed skill entry and run the workflow on it
   - verify: the `build` job fails with the build stage named, `publish` does not run, and no tag changed
-- [ ] 4.5 Once the environment `release` exists (5.1), run the workflow on a branch identical to `main`
+- [x] 4.5 Once the environment `release` exists (5.1), run the workflow on a branch identical to `main`
   - verify: `check` passes, `publish` is rejected by the environment, and no tag changed
 
 ## 5. Documentation
 
-- [ ] 5.1 Document in `README.md` running a published release by tag from GHCR and Docker Hub, publishing (Run
+- [x] 5.1 Document in `README.md` running a published release by tag from GHCR and Docker Hub, publishing (Run
   workflow, `latest`, an older version from its tag), and the maintainer setup: the environment `release` (D8) with
   `DOCKERHUB_IMAGE`, `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, and the Docker Hub short description and overview
   - verify: every documented published reference passes `kit-tck validate`
