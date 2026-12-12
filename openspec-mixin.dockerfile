@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1
+
+# Node.js from a pinned nixpkgs commit. A Nix closure carries its own C
+# library and loader, so it runs on any agent image. Nix crashes under
+# emulation, so evaluate on the build platform and select the target system.
+FROM --platform=$BUILDPLATFORM nixos/nix:2.35.2@sha256:7a007c766426c1877758ddc5cb87a965ac131fc78c582ce0083d922d51ae945c AS nix
+ARG TARGETARCH
+WORKDIR /src
+COPY <<'EOF' flake.nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/31ecbaca1bdefa45dffc409f0250bd8039ea0010";
+  outputs = { self, nixpkgs }:
+    let
+      forAll = f: nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ]
+        (system: f nixpkgs.legacyPackages.${system});
+    in {
+      packages = forAll (pkgs: { default = pkgs.nodejs-slim_24; });
+    };
+}
+EOF
+RUN case "$TARGETARCH" in \
+      amd64) system=x86_64-linux ;; \
+      arm64) system=aarch64-linux ;; \
+      *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && nix --extra-experimental-features 'nix-command flakes' build \
+      ".#packages.${system}.default"
+# The wrapper runs OpenSpec with this node by absolute path, so the agent
+# image's own node, if any, is neither used nor changed.
+RUN mkdir -p /out/nix/store /out/usr/local/bin \
+ && cp -a $(nix-store --query --requisites result) /out/nix/store/ \
+ && printf '#!/bin/sh\nexec %s/bin/node /opt/openspec-mixin/node_modules/@fission-ai/openspec/bin/openspec.js "$@"\n' \
+      "$(readlink -f result)" > /out/usr/local/bin/openspec \
+ && chmod 0755 /out/usr/local/bin/openspec
+
+# OpenSpec is pure JavaScript, so one build-platform install serves every
+# target. The same install generates the skills, so they match the CLI.
+FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS openspec
+ARG OPENSPEC_VERSION
+ENV OPENSPEC_TELEMETRY=0
+WORKDIR /opt/openspec-mixin
+RUN npm install --omit=dev --no-audit --no-fund "@fission-ai/openspec@${OPENSPEC_VERSION}" \
+ && test "$(node node_modules/@fission-ai/openspec/bin/openspec.js --version)" = "${OPENSPEC_VERSION}"
+WORKDIR /tmp/skills
+RUN node /opt/openspec-mixin/node_modules/@fission-ai/openspec/bin/openspec.js \
+      init --tools agents --scope project \
+ && mkdir /skills \
+ && cp -a .agents/skills/openspec-* /skills/
+
+FROM scratch
+COPY --from=nix /out/ /
+COPY --from=openspec /opt/openspec-mixin /opt/openspec-mixin
+COPY --from=openspec /skills /usr/share/openspec-mixin/skills
+ENV OPENSPEC_TELEMETRY=0
