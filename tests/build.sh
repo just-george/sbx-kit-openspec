@@ -20,7 +20,7 @@ version_args=()
 require_out
 [ -z "$(ls -A "$OUT")" ] || fail "OUT is not empty: $OUT"
 
-ensure_tck
+ensure_tck || fail "cannot install kit-tck"
 # The default docker driver cannot export OCI layouts.
 docker buildx inspect "$BUILDER" >/dev/null 2>&1 \
   || docker buildx create --name "$BUILDER" --driver docker-container >/dev/null

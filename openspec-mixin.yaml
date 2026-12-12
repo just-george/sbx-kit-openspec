@@ -2,7 +2,7 @@
 schemaVersion: "3"
 displayName: OpenSpec
 description: OpenSpec CLI, its skills, and automatic project initialization for any agent
-sourceUrl: https://github.com/Fission-AI/OpenSpec
+sourceUrl: https://github.com/just-george/sbx-kit-openspec
 licenses: [MIT]
 
 kind: mixin

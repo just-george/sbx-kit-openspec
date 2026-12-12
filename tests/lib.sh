@@ -13,17 +13,13 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 STAGE=${STAGE:?STAGE must be set before sourcing tests/lib.sh}
 TAG=openspec-mixin-test
+# shellcheck source=scripts/tools.sh
+. "$ROOT/scripts/tools.sh"
 
 # Pinned by image index digest, so a host of either platform pulls its own image.
 AGENT_IMAGE=${AGENT_IMAGE:-docker.io/sbx/claude:latest@sha256:ebe5a8def04afd68f9bf018017ac79a74ada4f683508b75e1547182724ccfef0}
 # Not Debian (musl) and with its own node on PATH.
 OTHER_IMAGE=node:24.22.3-alpine3.23@sha256:3946fb783fdce8a2812136ea694bc95c698c4f4096f3fd18568dc27a8ac389dc
-
-TCK_VERSION=3.0.0-m.13
-declare -A TCK_SHA256=(
-  [amd64]=9aaf699a662e55c35a2930dd4778a7f4e2317b563d64cc9d21622e6bac6f744c
-  [arm64]=5da07a878f6d9b24f54c21eb8e047185e378deb4680196750e2c80b5c675828e
-)
 
 fail() { echo "FAIL [$STAGE]: $*" >&2; exit 1; }
 ok() { echo "ok [$STAGE]: $*"; }
@@ -68,26 +64,6 @@ host_overlay() {
     fail "artifact has no $p image (built for:${built:- nothing})"
   fi
   echo "$f"
-}
-
-# Downloads the pinned kit-tck once per cache and sets TCK to its path.
-ensure_tck() {
-  local arch
-  case "$(uname -m)" in
-    x86_64) arch=amd64 ;;
-    aarch64 | arm64) arch=arm64 ;;
-    *) fail "kit-tck: unsupported architecture $(uname -m)" ;;
-  esac
-  local dir="${XDG_CACHE_HOME:-$HOME/.cache}/openspec-mixin-tests/kit-tck-$TCK_VERSION-$arch"
-  if [ ! -x "$dir/kit-tck" ]; then
-    local archive="kit-tck_${TCK_VERSION}_linux_${arch}.tar.gz"
-    curl -fsSL -o "$WORK/$archive" \
-      "https://github.com/docker/sandbox-kit-spec/releases/download/v$TCK_VERSION/$archive"
-    echo "${TCK_SHA256[$arch]}  $WORK/$archive" | sha256sum -c --quiet - || fail "kit-tck checksum mismatch"
-    mkdir -p "$dir"
-    tar -xzf "$WORK/$archive" -C "$dir" kit-tck
-  fi
-  TCK="$dir/kit-tck"
 }
 
 # Places an overlay tar over a base image as a new local image: compose <base> <tag> <overlay tar>.

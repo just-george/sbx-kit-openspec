@@ -1,0 +1,101 @@
+# Publishes the kit for the OpenSpec version recorded in openspec-mixin.yaml at the chosen ref: builds it once, runs
+# the run-time checks on an amd64 and an arm64 runner, and pushes exactly the checked artifact.
+#
+# Registries: ghcr.io/<owner>/sbx-kit-openspec always; Docker Hub when the repository variable DOCKERHUB_IMAGE is set
+# (e.g. docker.io/<user>/sbx-kit-openspec), with the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      latest:
+        description: Also move the latest tag to this release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Queued, never cancelled: a cancelled publication could leave the registries half-updated.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build stage
+        run: |
+          mkdir "$RUNNER_TEMP/kit"
+          OUT="$RUNNER_TEMP/kit" tests/build.sh
+      - name: Record the artifact
+        run: |
+          {
+            echo "OpenSpec version: $(cat "$RUNNER_TEMP/kit/version")"
+            echo "Checked digest: $(jq -r '.manifests[0].digest' "$RUNNER_TEMP/kit/layout/index.json")"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit
+          path: ${{ runner.temp }}/kit
+          if-no-files-found: error
+          retention-days: 1
+
+  check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit
+          path: ${{ runner.temp }}/kit
+      - name: Content stage
+        run: OUT="$RUNNER_TEMP/kit" tests/content.sh
+      - name: Init-hook stage
+        run: OUT="$RUNNER_TEMP/kit" tests/hook.sh
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit
+          path: ${{ runner.temp }}/kit
+      - name: Log in to GitHub Container Registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$TOKEN"
+      - name: Log in to Docker Hub
+        if: vars.DOCKERHUB_IMAGE != ''
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: docker login docker.io --username "$USERNAME" --password-stdin <<<"$TOKEN"
+      - name: Publish
+        env:
+          OWNER: ${{ github.repository_owner }}
+          DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+          LATEST: ${{ inputs.latest && '1' || '0' }}
+        run: |
+          images=("ghcr.io/${OWNER,,}/sbx-kit-openspec")
+          [ -z "$DOCKERHUB_IMAGE" ] || images+=("$DOCKERHUB_IMAGE")
+          OUT="$RUNNER_TEMP/kit" scripts/publish.sh "${images[@]}"

@@ -1,4 +1,4 @@
-# openspec-mixin
+# sbx-kit-openspec
 
 A [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`sbx`) kit that gives the sandbox of any built-in agent a
 ready [OpenSpec](https://github.com/Fission-AI/OpenSpec) setup:
@@ -11,11 +11,21 @@ It is a v3 mixin and needs `sbx` v0.45 or later.
 
 ## Usage
 
+Run a published release:
+
+```sh
+sbx run <agent> --kit ghcr.io/just-george/sbx-kit-openspec:<version> <project>
+```
+
+For example, `sbx run claude --kit ghcr.io/just-george/sbx-kit-openspec:2.2.0 .`. Each release is tagged with the
+OpenSpec version it carries, so the tag chooses the version; `latest` is the newest release the maintainer marked so.
+To use a local checkout instead, which `sbx` builds on demand (see [Building](#building)):
+
 ```sh
 sbx run <agent> --kit <path-to-this-repository> <project>
 ```
 
-For example, `sbx run claude --kit ~/src/openspec-sbx-kit .`. No kit arguments are needed.
+No kit arguments are needed.
 
 When the sandbox is created and the project has no `openspec/`, the kit runs
 `openspec init --tools none --scope project` there. This writes only `openspec/` into the project, owned by the agent
@@ -77,7 +87,8 @@ Runs on plain Docker with Buildx, without `sbx`; needs `jq` and `curl`. It runs 
 first failure:
 
 - `tests/build.sh` builds the kit through the kit frontend into an OCI layout for linux/amd64 and linux/arm64,
-  validates it with `kit-tck`, and checks each platform's ENV, overlay paths, and skills against the descriptor;
+  validates it with `kit-tck` (pinned, like every tool, in `scripts/tools.sh`), and checks each platform's ENV,
+  overlay paths, and skills against the descriptor;
 - `tests/content.sh` runs the CLI from the host platform's overlay over a pinned `docker.io/sbx/claude` and over an
   Alpine image with its own Node.js, without network;
 - `tests/hook.sh` runs the init hook from the descriptor against empty, initialized, missing, and unwritable
@@ -98,3 +109,32 @@ example `PLATFORMS=linux/amd64 tests/run.sh`.
 The checks build the default `openspecVersion` unless `OPENSPEC_VERSION` is set, for example
 `OPENSPEC_VERSION=2.4.1 tests/run.sh`. The build stage fails when that release's skills differ from the ones the
 descriptor declares, printing both lists; run `scripts/set-openspec-version.sh` to move the kit to it instead.
+
+## Publishing
+
+Releases are published by the **Publish** workflow (`.github/workflows/publish.yml`), started by hand: **Actions →
+Publish → Run workflow**, or `gh workflow run publish.yml --ref <ref>`. It publishes the default `openspecVersion` of
+the chosen branch or tag, so an older version is republished by running it on a commit that has that default, and it
+overwrites that version's tag. The `latest` input also moves `latest` to the release.
+
+The workflow builds the kit once, runs the content and init-hook stages on an amd64 and an arm64 runner, and only then
+pushes the built OCI layout unchanged with `scripts/publish.sh`. Every pushed tag must have the digest of the checked
+layout, which the `build` job records in its summary, and pass `kit-tck validate`; a failed check publishes nothing.
+
+One-time maintainer setup:
+
+- GHCR: after the first run, make the package public (package settings → **Change visibility** → Public); until then
+  `sbx` cannot pull it without logging in. Rerun the workflow if its validation failed because of that.
+- Docker Hub, optional: create the public repository `<user>/sbx-kit-openspec`; give it the descriptor's `description`
+  as its short description and an overview that links to this repository, since Docker Hub does not read either from
+  the image. Then set the repository variable `DOCKERHUB_IMAGE` (`docker.io/<user>/sbx-kit-openspec`) and the
+  secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub access token with read and write access). Without
+  `DOCKERHUB_IMAGE`, releases go to GHCR only.
+
+`scripts/publish.sh` also runs locally against a registry you are logged in to, for example a throwaway
+`registry:2` on localhost, which it reaches over plain HTTP:
+
+```sh
+OUT=/tmp/kit tests/build.sh
+OUT=/tmp/kit scripts/publish.sh localhost:5000/sbx-kit-openspec       # LATEST=1 also tags latest
+```
