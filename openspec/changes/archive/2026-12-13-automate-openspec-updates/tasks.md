@@ -30,7 +30,7 @@
 
 ## 4. Migration
 
-- [ ] 4.1 Create the GitHub Releases `2.2.0` on `493d125` and `2.3.0` on `137f1b5` with `gh release create` (Migration
+- [x] 4.1 Create the GitHub Releases `2.2.0` on `493d125` and `2.3.0` on `137f1b5` with `gh release create` (Migration
   Plan)
   - verify: `gh release list` shows both, and `scripts/release-tag.sh` on `137f1b5` reports "released"
 
@@ -39,11 +39,11 @@
 - [x] 5.1 Split `publish.yml` into reusable `kit.yml` and `release.yml`, pin the runners, and record the release in
   `release.yml` (D3, D5, D9)
   - verify: `actionlint` passes and every third-party action is pinned by SHA
-- [ ] 5.2 Move `main` to OpenSpec 2.4.0 with `scripts/set-openspec-version.sh 2.4.0` as one commit, then run
+- [x] 5.2 Move `main` to OpenSpec 2.4.0 with `scripts/set-openspec-version.sh 2.4.0` as one commit, then run
   `gh workflow run publish.yml --ref main -f latest=true` twice
   - verify: `tests/run.sh` passes before the commit; the first run publishes `2.4.0` and `latest` to both registries
     with the digest the `build` job recorded, plus its git tag and Release; the second run pushes nothing and succeeds
-- [ ] 5.3 Run `publish.yml` on a branch identical to `main`
+- [x] 5.3 Run `publish.yml` on a branch identical to `main`
   - verify: `release` is rejected by the environment and no tag, git tag, or Release is created
 - [x] 5.4 Update the Publishing section of `README.md`: publishing from `main` only, revision tags, immutable tags,
   git tags and Releases, and the semver caveat of `X.Y.Z.N`
@@ -56,14 +56,14 @@
   - verify: on fixture JSON with default 2.3.0 it prints 2.4.0 when 2.4.0 is 2 days and 2.4.1 3 hours old, 2.4.1
     when both are older than 24 hours, and nothing when only a newer pre-release exists or the newest eligible
     release is 2.3.0 or older
-- [ ] 6.2 Create `.github/workflows/update.yml` with the `bump`, `advance-main`, `report`, and keepalive steps, daily
+- [x] 6.2 Create `.github/workflows/update.yml` with the `bump`, `advance-main`, `report`, and keepalive steps, daily
   and by hand (D3, D4, D7, D8)
   - verify: `actionlint` passes; a run by hand on `main` succeeds, and either changes nothing or moves `main` to the
     newest release and publishes it with `latest`
-- [ ] 6.3 Run `update.yml` by hand twice on a test branch where `tests/build.sh` exits non-zero, then delete the
+- [x] 6.3 Run `update.yml` by hand twice on a test branch where `tests/build.sh` exits non-zero, then delete the
   branch and close the issue
   - verify: one issue for V names the build stage and has a comment from the second run; `main` and every registry
     tag are unchanged
-- [ ] 6.4 Document the automatic updates in `README.md`: schedule, cooldown, what a failure issue means, and starting
+- [x] 6.4 Document the automatic updates in `README.md`: schedule, cooldown, what a failure issue means, and starting
   a run by hand
   - verify: the documented `gh workflow run update.yml` command starts a run
