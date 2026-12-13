@@ -17,9 +17,15 @@ Run a published release:
 sbx run <agent> --kit ghcr.io/just-george/sbx-kit-openspec:<version> <project>
 ```
 
-For example, `sbx run claude --kit ghcr.io/just-george/sbx-kit-openspec:2.3.0 .`. The same releases are on Docker Hub
-as `docker.io/justgeorge/sbx-kit-openspec:<version>`. Each release is tagged with the
-OpenSpec version it carries, so the tag chooses the version; `latest` is the newest release the maintainer marked so.
+For example, `sbx run claude --kit ghcr.io/just-george/sbx-kit-openspec:latest .`. The same releases are on Docker Hub
+as `docker.io/justgeorge/sbx-kit-openspec:<version>`, and the
+[Releases](https://github.com/just-george/sbx-kit-openspec/releases) page lists them.
+
+The first release of an OpenSpec version is tagged with that version, `X.Y.Z`, so the tag chooses the version. A later
+release of the kit with the same OpenSpec version, such as a fix to the kit, is tagged `X.Y.Z.1`, `X.Y.Z.2`, and so on.
+A published release tag never changes, so it always names the same kit; `latest` moves with every automatic update
+(see [Automatic updates](#automatic-updates)). Revision tags are kit versions, compared segment by segment, but not
+semver: a tool that expects semver tags may reject or skip them.
 To use a local checkout instead, which `sbx` builds on demand (see [Building](#building)):
 
 ```sh
@@ -41,9 +47,11 @@ sees them next to the kit's skills; which copy it uses is up to the agent.
 ## OpenSpec version
 
 The OpenSpec version is fixed when the kit is built: the CLI and the skills always come from the same release. It is set
-by the `openspecVersion` argument in `openspec-mixin.yaml` (default `2.3.0`). To move the kit to another release,
-see [Updating OpenSpec](#updating-openspec). To build the kit image with another release without changing the
-default, which works only if that release has the same skills as the default:
+by the `default` of the `openspecVersion` argument in `openspec-mixin.yaml`. OpenSpec's npm dependencies are installed
+exactly as `locks/<version>/` records them for that release, so rebuilding a version does not pick up newer
+dependencies. To move the kit to another release, see [Updating OpenSpec](#updating-openspec). To build the kit image
+with another release without changing the default, which works only if `locks/<version>/` exists and that release has
+the same skills as the default:
 
 ```sh
 docker buildx build -f openspec-mixin.yaml --build-arg openspecVersion=<version> -t <image> .
@@ -58,12 +66,37 @@ scripts/set-openspec-version.sh <version>
 tests/run.sh
 ```
 
-The script sets the default `openspecVersion` and rewrites the skill entries between the `openspec skills` markers in
-`openspec-mixin.yaml` from the skills that release generates; do not edit that block by hand. It needs Docker with
-Buildx and access to `registry.npmjs.org`, and running it again with the same version changes nothing.
+The script records the release's dependency tree in `locks/<version>/` unless that directory exists, sets the default
+`openspecVersion`, and rewrites the skill entries between the `openspec skills` markers in `openspec-mixin.yaml` from
+the skills that release generates; do not edit that block or a lock by hand, and commit the lock with the descriptor.
+It needs Docker with Buildx and access to `registry.npmjs.org`, and running it again with the same version changes
+nothing. To resolve a version's dependencies again, delete its `locks/<version>/` first.
 
 If `tests/content.sh` fails because the release needs a newer Node.js, bump the nixpkgs commit in
 `openspec-mixin.dockerfile` and run the checks again.
+
+## Automatic updates
+
+The **Update OpenSpec** workflow (`.github/workflows/update.yml`) runs every day at 04:17 UTC. It takes the newest
+OpenSpec release of the form `X.Y.Z` that npm published at least 24 hours earlier, so a broken release has a day to be
+withdrawn; pre-releases and npm's dist-tags play no part. When that release is newer than the default
+`openspecVersion`, the workflow runs `scripts/set-openspec-version.sh` on the branch `openspec-update`, runs the checks
+on it, fast-forwards `main` to that commit, and publishes it as a release with `latest`. When the default has no
+release yet, for example because an earlier run stopped after moving `main`, it publishes the default instead.
+
+A failed run publishes nothing that its checks did not pass and opens the issue `OpenSpec <version> update failed`,
+naming the failed jobs and steps, or comments on it when it is already open; the next run tries again, and the release
+of that version closes the issue. If the failure is a push to `main` rejected because `main` moved meanwhile, the next
+run starts afresh; other failures, such as a release that needs a newer Node.js (see
+[Updating OpenSpec](#updating-openspec)), need a fix on `main`.
+
+To run it at once instead of waiting for the schedule: **Actions → Update OpenSpec → Run workflow**, or
+
+```sh
+gh workflow run update.yml --ref main
+```
+
+On any other ref the workflow builds and checks the same way, but neither moves `main` nor publishes.
 
 ## Platforms and size
 
@@ -113,10 +146,16 @@ descriptor declares, printing both lists; run `scripts/set-openspec-version.sh` 
 
 ## Publishing
 
-Releases are published by the **Publish** workflow (`.github/workflows/publish.yml`), started by hand on `main` or a
-tag: **Actions → Publish → Run workflow**, or `gh workflow run publish.yml --ref <ref>`. It publishes the default
-`openspecVersion` of that ref, so an older version is republished by running it on a tag whose default it is, which
-overwrites that version's tag. The `latest` input also moves `latest` to the release.
+Releases are published by the **Publish** workflow (`.github/workflows/publish.yml`), started by hand on `main`:
+**Actions → Publish → Run workflow**, or `gh workflow run publish.yml --ref main`. It publishes the default
+`openspecVersion` on `main` under the next release tag that `scripts/release-tag.sh` gives the commit: `X.Y.Z` when
+that version has no release yet, else one revision above the highest. A commit that is already released publishes
+nothing, and a run on any other ref, a release tag included, fails. The `latest` input also moves `latest` to the
+release. Once every registry holds the release, the workflow creates the git tag and the GitHub Release of that name
+on the commit.
+
+A release tag that a registry already holds is never pushed again: with the checked digest it is left as it is, so a
+failed run can be rerun; with another digest the run fails before it pushes anything.
 
 The workflow builds the kit once, runs the content and init-hook stages on an amd64 and an arm64 runner, and only then
 pushes the built OCI layout unchanged with `scripts/publish.sh`. Every pushed tag must have the digest of the checked
@@ -124,8 +163,8 @@ layout, which the `build` job records in its summary, and pass `kit-tck validate
 
 One-time maintainer setup:
 
-- The `publish` job runs in the environment `release`: create it with deployment branches and tags limited to `main`
-  and tags (`*`), so a run on any other branch publishes nothing.
+- The `publish` job runs in the environment `release`: create it with deployment branches limited to `main`, so a run
+  on any other branch publishes nothing.
 - GHCR needs nothing more: the first run creates the package, public like this repository.
 - Docker Hub, optional: create the public repository `<user>/sbx-kit-openspec`; give it the descriptor's `description`
   as its short description and an overview that links to this repository, since Docker Hub does not read either from
@@ -138,5 +177,5 @@ One-time maintainer setup:
 
 ```sh
 OUT=/tmp/kit tests/build.sh
-OUT=/tmp/kit scripts/publish.sh localhost:5000/sbx-kit-openspec       # LATEST=1 also tags latest
+OUT=/tmp/kit TAG=2.4.0.1 scripts/publish.sh localhost:5000/sbx-kit-openspec   # LATEST=1 also tags latest
 ```

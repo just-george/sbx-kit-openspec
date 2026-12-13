@@ -1,0 +1,116 @@
+# Publishes the artifact kit.yml checked in this run, for a commit on main, under the release tag
+# scripts/release-tag.sh gives it, then records the release as a git tag and GitHub Release on that commit. A commit
+# that already carries its release tag publishes nothing.
+#
+# Registries: ghcr.io/<owner>/sbx-kit-openspec always; Docker Hub when the variable DOCKERHUB_IMAGE of the environment
+# release is set (e.g. docker.io/<user>/sbx-kit-openspec), with its secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: Commit on main that the kit artifact was built from
+        type: string
+        required: true
+      latest:
+        description: Also move the latest tag to this release
+        type: boolean
+        default: false
+    outputs:
+      tag:
+        description: The release tag, published by this run or before it
+        value: ${{ jobs.publish.outputs.tag }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    # Limited to main and tags, and the only holder of the Docker Hub variable and secrets.
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Require main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          [ "$REF" = refs/heads/main ] || { echo "::error::releases are published from main only, not $REF"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Release tag
+        id: tag
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          release=$(scripts/release-tag.sh "$SHA")
+          read -r state tag <<<"$release"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "state=$state" >>"$GITHUB_OUTPUT"
+          if [ "$state" = released ]; then
+            echo "$SHA is already released as $tag; nothing to publish" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Release tag: $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.tag.outputs.state == 'new'
+        with:
+          name: kit
+          path: ${{ runner.temp }}/kit
+      - name: Log in to GitHub Container Registry
+        if: steps.tag.outputs.state == 'new'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$TOKEN"
+      - name: Log in to Docker Hub
+        if: steps.tag.outputs.state == 'new' && vars.DOCKERHUB_IMAGE != ''
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: docker login docker.io --username "$USERNAME" --password-stdin <<<"$TOKEN"
+      - name: Publish
+        if: steps.tag.outputs.state == 'new'
+        env:
+          OWNER: ${{ github.repository_owner }}
+          DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          LATEST: ${{ inputs.latest && '1' || '0' }}
+        run: |
+          images=("ghcr.io/${OWNER,,}/sbx-kit-openspec")
+          [ -z "$DOCKERHUB_IMAGE" ] || images+=("$DOCKERHUB_IMAGE")
+          OUT="$RUNNER_TEMP/kit" scripts/publish.sh "${images[@]}"
+      - name: Record the release
+        if: steps.tag.outputs.state == 'new'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+          SHA: ${{ inputs.sha }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          LATEST: ${{ inputs.latest }}
+        run: |
+          version=$(cat "$RUNNER_TEMP/kit/version")
+          digest=$(jq -r '.manifests[0].digest' "$RUNNER_TEMP/kit/layout/index.json")
+          {
+            echo "The kit with [OpenSpec $version](https://github.com/Fission-AI/OpenSpec/releases/tag/v$version)."
+            echo
+            echo '```sh'
+            echo "sbx run <agent> --kit ghcr.io/${OWNER,,}/sbx-kit-openspec:$TAG <project>"
+            echo '```'
+            echo
+            echo "Images, all with the digest \`$digest\`:"
+            echo
+            echo "- \`ghcr.io/${OWNER,,}/sbx-kit-openspec:$TAG\`"
+            [ -z "$DOCKERHUB_IMAGE" ] || echo "- \`$DOCKERHUB_IMAGE:$TAG\`"
+          } >"$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --target "$SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest="$LATEST"

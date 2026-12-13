@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Moves the kit to an OpenSpec release: sets the default of openspecVersion in openspec-mixin.yaml and regenerates
-# the agent-skill@1 entries between the "openspec skills" markers from the skills that release generates, built by
-# the recipe's skills stage. Everything else in the file is kept byte for byte; the file is written only on success.
+# Moves the kit to an OpenSpec release: records the release's npm dependency tree in locks/<version>/ unless it is
+# there, sets the default of openspecVersion in openspec-mixin.yaml, and regenerates the agent-skill@1 entries between
+# the "openspec skills" markers from the skills that release generates, built by the recipe's skills stage from that
+# lock. Everything else in the descriptor is kept byte for byte; nothing is written unless every step succeeds.
 #
 # Usage: scripts/set-openspec-version.sh <version>
 #
@@ -37,7 +38,20 @@ fi
   || fail "the BEGIN marker must come before the END marker in $DESCRIPTOR"
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+lock_dir=$ROOT/locks/$version
+new_lock=""
+# A lock this run created is removed again unless the run succeeds.
+trap 'rm -rf "$work"; [ -z "$new_lock" ] || rm -rf "$lock_dir"' EXIT
+
+# An existing lock is kept, so the same version always builds the same dependency tree.
+if [ ! -e "$lock_dir" ]; then
+  docker buildx build --quiet -f "$ROOT/openspec-mixin.dockerfile" --target lock \
+    --build-arg "OPENSPEC_VERSION=$version" --output "type=local,dest=$work/lock" "$ROOT" >/dev/null \
+    || fail "resolving the dependencies of OpenSpec $version failed"
+  new_lock=1
+  mkdir -p "$lock_dir"
+  cp "$work/lock/package.json" "$work/lock/package-lock.json" "$lock_dir/"
+fi
 
 docker buildx build --quiet -f "$ROOT/openspec-mixin.dockerfile" --target skills \
   --build-arg "OPENSPEC_VERSION=$version" --output "type=local,dest=$work/skills" "$ROOT" >/dev/null \
@@ -64,4 +78,5 @@ awk -v version="$version" -v begin="$BEGIN" -v end="$END" -v block="$work/block"
 ' "$DESCRIPTOR" >"$work/descriptor" || fail "no default for openspecVersion in $DESCRIPTOR"
 
 cat "$work/descriptor" >"$DESCRIPTOR"
+new_lock=""
 echo "openspecVersion default: $version; skills: $(echo "$skills" | wc -l)"

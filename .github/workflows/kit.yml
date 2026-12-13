@@ -1,0 +1,75 @@
+# Builds the kit at a commit once and runs the run-time checks on an amd64 and an arm64 runner. The checked artifact
+# is uploaded as `kit` for release.yml, which publishes it unchanged.
+name: Kit
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: Commit to build and check
+        type: string
+        required: true
+    outputs:
+      version:
+        description: OpenSpec version the kit carries
+        value: ${{ jobs.build.outputs.version }}
+      digest:
+        description: Index digest of the checked artifact
+        value: ${{ jobs.build.outputs.digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.record.outputs.version }}
+      digest: ${{ steps.record.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - name: Build stage
+        run: |
+          mkdir "$RUNNER_TEMP/kit"
+          OUT="$RUNNER_TEMP/kit" tests/build.sh
+      - name: Record the artifact
+        id: record
+        run: |
+          version=$(cat "$RUNNER_TEMP/kit/version")
+          digest=$(jq -r '.manifests[0].digest' "$RUNNER_TEMP/kit/layout/index.json")
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          {
+            echo "OpenSpec version: $version"
+            echo "Checked digest: $digest"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit
+          path: ${{ runner.temp }}/kit
+          if-no-files-found: error
+          retention-days: 1
+
+  check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit
+          path: ${{ runner.temp }}/kit
+      - name: Content stage
+        run: OUT="$RUNNER_TEMP/kit" tests/content.sh
+      - name: Init-hook stage
+        run: OUT="$RUNNER_TEMP/kit" tests/hook.sh

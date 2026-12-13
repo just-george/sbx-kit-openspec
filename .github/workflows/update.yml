@@ -1,0 +1,173 @@
+# Keeps the kit on OpenSpec's newest release: daily, it moves the kit to the newest X.Y.Z release npm published at
+# least 24 hours ago when that is newer than the default openspecVersion, checks the move on a branch, fast-forwards
+# main to it, and publishes it with latest (kit.yml, release.yml). With no newer release, it publishes the default when
+# no release of that version exists yet, so a run that stopped after moving main is resumed.
+#
+# Away from main, a run builds and checks the same way but never moves main or publishes. A failed run opens, or
+# comments on, the issue "OpenSpec <version> update failed"; a release of that version closes it.
+name: Update OpenSpec
+
+on:
+  schedule:
+    # Off the hour, when GitHub delays scheduled runs least.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Shared with publish.yml, since both allocate release tags. Queued, never cancelled.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      version: ${{ steps.detect.outputs.version }}
+      move: ${{ steps.detect.outputs.move }}
+      resume: ${{ steps.detect.outputs.resume }}
+    steps:
+      # A public repository's scheduled workflows stop after 60 days without activity; enabling resets that.
+      - name: Keep the schedule alive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh api --method PUT "repos/$REPO/actions/workflows/update.yml/enable"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect
+        id: detect
+        run: |
+          default=$(awk '
+            /^  openspecVersion:$/ { in_arg = 1; next }
+            in_arg && /^  [^ ]/ { exit }
+            in_arg && /^    default: / { sub(/^    default: /, ""); gsub(/"/, ""); print; exit }
+          ' openspec-mixin.yaml)
+          [ -n "$default" ] || { echo "::error::no default openspecVersion in openspec-mixin.yaml"; exit 1; }
+          npm view @fission-ai/openspec time --json >"$RUNNER_TEMP/time.json"
+          target=$(scripts/openspec-update-check.sh "$RUNNER_TEMP/time.json" "$default")
+          release=$(scripts/release-tag.sh)
+          read -r state tag <<<"$release"
+          if [ -n "$target" ]; then
+            echo "version=$target" >>"$GITHUB_OUTPUT"
+            echo "move=true" >>"$GITHUB_OUTPUT"
+            echo "Moving the kit from OpenSpec $default to $target" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$state" = new ] && [ "$tag" = "$default" ]; then
+            echo "version=$default" >>"$GITHUB_OUTPUT"
+            echo "resume=true" >>"$GITHUB_OUTPUT"
+            echo "OpenSpec $default has no release yet; publishing it" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "version=$default" >>"$GITHUB_OUTPUT"
+            echo "The kit is on OpenSpec $default, the newest eligible release; nothing to do" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  bump:
+    needs: detect
+    if: needs.detect.outputs.move == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Move the kit
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+        run: scripts/set-openspec-version.sh "$VERSION"
+      - name: Commit to the branch openspec-update
+        id: commit
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add openspec-mixin.yaml "locks/$VERSION"
+          git commit --quiet -m "Move the kit to OpenSpec $VERSION"
+          git push --force origin HEAD:refs/heads/openspec-update
+          echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
+  kit:
+    needs: [detect, bump]
+    if: >-
+      !cancelled() && needs.detect.result == 'success'
+      && (needs.bump.result == 'success' || needs.detect.outputs.resume == 'true')
+    uses: ./.github/workflows/kit.yml
+    with:
+      sha: ${{ needs.bump.outputs.sha || github.sha }}
+
+  advance-main:
+    needs: [bump, kit]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main'
+      && needs.bump.result == 'success' && needs.kit.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: openspec-update
+      # Fast-forward only: when main moved meanwhile, the push is rejected and the next run starts afresh.
+      - name: Fast-forward main
+        env:
+          SHA: ${{ needs.bump.outputs.sha }}
+        run: git push origin "$SHA:refs/heads/main"
+
+  release:
+    needs: [detect, bump, kit, advance-main]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.kit.result == 'success'
+      && (needs.advance-main.result == 'success' || needs.detect.outputs.resume == 'true')
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+      packages: write
+    secrets: inherit
+    with:
+      sha: ${{ needs.bump.outputs.sha || github.sha }}
+      latest: true
+
+  report:
+    needs: [detect, bump, kit, advance-main, release]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          VERSION: ${{ needs.detect.outputs.version }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+          RELEASED: ${{ needs.release.result == 'success' }}
+        run: |
+          title="OpenSpec ${VERSION:-?} update failed"
+          issue=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ "$FAILED" = true ]; then
+            # The failed stages: every failed step of every failed job of this run, e.g. "kit / build: Build stage".
+            stages=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[]
+              | select(.conclusion == "failure")
+              | "- \(.name): \([.steps[] | select(.conclusion == "failure") | .name] | join(", "))"')
+            body=$(printf 'Run %s failed in:\n\n%s\n' "$RUN_URL" "${stages:-- (no failed step reported)}")
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --body "$body"
+            else
+              gh issue create --title "$title" --body "$body"
+            fi
+          elif [ "$RELEASED" = true ] && [ -n "$issue" ]; then
+            gh issue close "$issue" --comment "Released by $RUN_URL."
+          fi
