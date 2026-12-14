@@ -113,9 +113,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Full history: with a shallow clone the push cannot see main's tip and is rejected even as a fast-forward.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: openspec-update
+          fetch-depth: 0
       # Fast-forward only: when main moved meanwhile, the push is rejected and the next run starts afresh.
       - name: Fast-forward main
         env:
